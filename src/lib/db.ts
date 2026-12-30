@@ -1,4 +1,5 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import crypto from "crypto";
 import { hashPassword } from "./auth";
@@ -26,8 +27,11 @@ import type {
   Supplier,
 } from "./types";
 
-const DATA_DIR = path.join(process.cwd(), "data");
+const DATA_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), "kuzan-data")
+  : path.join(process.cwd(), "data");
 const DB_PATH = path.join(DATA_DIR, "kuzan-db.json");
+let memoryFallbackDb: KuzanDatabase | null = null;
 
 function makeId(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
@@ -814,25 +818,39 @@ function createInitialSeed(): KuzanDatabase {
 }
 
 export function readDb(): KuzanDatabase {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (!fs.existsSync(DB_PATH)) {
+      const seed = memoryFallbackDb ?? createInitialSeed();
+      writeDb(seed);
+      return seed;
+    }
+    const raw = fs.readFileSync(DB_PATH, "utf8");
+    const parsed = JSON.parse(raw) as KuzanDatabase;
+    memoryFallbackDb = parsed;
+    return parsed;
+  } catch {
+    if (!memoryFallbackDb) {
+      memoryFallbackDb = createInitialSeed();
+    }
+    return memoryFallbackDb;
   }
-  if (!fs.existsSync(DB_PATH)) {
-    const seed = createInitialSeed();
-    writeDb(seed);
-    return seed;
-  }
-  const raw = fs.readFileSync(DB_PATH, "utf8");
-  return JSON.parse(raw) as KuzanDatabase;
 }
 
 export function writeDb(db: KuzanDatabase): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  memoryFallbackDb = db;
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const tmpPath = `${DB_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), "utf8");
+    fs.renameSync(tmpPath, DB_PATH);
+  } catch {
+    // Keep in-memory fallback active on read-only serverless filesystems
   }
-  const tmpPath = `${DB_PATH}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), "utf8");
-  fs.renameSync(tmpPath, DB_PATH);
 }
 
 // ----------------------------------------------------------------------------
