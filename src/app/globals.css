@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    background-color: #f8fafc;
+    color: #0f172a;
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  html[dir="rtl"] body {
+    font-family: "Cairo", "Segoe UI", Tahoma, Arial, sans-serif;
+  }
+}
